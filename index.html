@@ -1,0 +1,846 @@
+<!-- AntibioticDoseCalc.hta : Ver 2.3
+     ・スペクトラム表を“縦書きコンパクト表（塗りつぶし）”で完全統合
+     ・PIPC / CTM / CTLZ-TAZ を追加（腎機能別投与量）
+     ・内服=同成分は IV と同一スペクトラム表示（alias）
+-->
+<html><head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=9" />
+<title>抗菌薬投与量計算</title>
+
+<HTA:APPLICATION
+  ID="DoseCalc"
+  APPLICATIONNAME="抗菌薬投与量計算"
+  BORDER="thick"
+  CAPTION="yes" SYSMENU="yes"
+  MAXIMIZEBUTTON="yes" MINIMIZEBUTTON="yes"
+  WINDOWSTATE="normal"
+/>
+
+<style>
+/* ===== Base / Material Blue ===== */
+body{ margin:0; background:#eff4ff; color:#1f2a33;
+  font-family:"Meiryo","Segoe UI","Yu Gothic UI",Arial,sans-serif; font-size:28px }
+.appbar{ height:84px;background:#1e88e5;color:#fff; box-shadow:0 2px 6px rgba(0,0,0,.20);
+  padding:0 18px;line-height:84px;position:relative }
+.title{font-weight:800;letter-spacing:.3px}
+.verbtn{ position:absolute;right:16px;top:18px;padding:10px 18px;border:1px solid rgba(255,255,255,.65);
+  border-radius:9999px;cursor:pointer;background:rgba(255,255,255,.10);color:#fff;font-weight:700;font-size:28px;line-height:1 }
+.verbtn:hover{background:rgba(255,255,255,.22)} .verbtn:active{background:rgba(255,255,255,.33)}
+.container{padding:16px} .left{float:left;width:680px} .right{margin-left:700px}
+.card{ background:#fbfdff;border:1px solid #d6e2f2;border-radius:14px;
+  box-shadow:0 1px 2px rgba(0,0,0,.06),0 6px 12px rgba(0,0,0,.06); padding:18px;margin-bottom:16px }
+.card .title-md{margin:0 0 14px;font-weight:900;color:#26323a}
+.formrow{margin:14px 0;white-space:nowrap} .label{display:inline-block;width:200px;color:#2b3a42;font-weight:800;vertical-align:middle}
+.field{display:inline-block;vertical-align:middle} .unit{color:#6c7580;margin-left:10px}
+input[type="text"], select{ padding:16px 22px;border:1px solid #c1d2e8;border-radius:12px;background:#fff;font-size:28px }
+input[type="text"]:focus, select:focus{ border-color:#1e88e5; outline:none; box-shadow:0 0 0 2px rgba(30,136,229,.15) }
+input::placeholder{color:#98a5b0} ::-ms-input-placeholder{color:#98a5b0} :-ms-input-placeholder{color:#98a5b0}
+.small{width:240px;text-align:right} .help{font-size:16px;color:#6c7580}
+.stack .label{display:block;margin-bottom:6px} .stack .field{display:block;width:100%}
+
+/* Segmented controls */
+.seg2{display:inline-block} .seg2 label{display:inline-block;margin-right:10px} .seg2 input{display:none}
+.seg2 span{ display:inline-block; box-sizing:border-box;padding:14px 28px; border:1px solid #c1d2e8; border-radius:9999px;
+  background:#f2f7ff; cursor:pointer; line-height:1.2 }
+.seg2 span:hover{background:#e9f2ff}
+.seg2 input:checked + span{ background:#1e88e5; color:#fff; border-color:#1e88e5; font-weight:900 }
+.seg-route span{min-width:180px;text-align:center} .seg-gender span{min-width:180px;text-align:center}
+.seg-renal span{min-width:340px;text-align:center}
+
+/* Buttons */
+.btn{display:inline-block;padding:16px 22px;border:0;border-radius:12px;background:#e2ecf9;cursor:pointer;margin-right:12px}
+.btn:hover{background:#edf4ff} .btn-primary{background:#1e88e5;color:#fff;font-weight:900;font-size:32px}
+.btn-primary:hover{background:#2196f3} .btn-primary:active{background:#1565c0}
+.btn-outline{background:#fff;border:1px solid #c1d2e8} .btn-outline:hover{background:#f7fbff} .btn-outline:active{background:#f0f6ff}
+.btn-mini{padding:10px 14px;border-radius:12px}
+
+/* Chips */
+.chips{display:inline-block;margin-left:12px}
+.chip{ display:inline-block;border:1px solid #c1d2e8;background:#fff;border-radius:22px; padding:10px 18px;cursor:pointer;margin-right:10px }
+.chip:hover{background:#eaf3ff} .chip:active{background:#e0efff}
+
+/* Search & List */
+#search{width:100%;box-sizing:border-box;padding:16px 22px;border:1px solid #c1d2e8;border-radius:12px;background:#fff}
+#search:focus{border-color:#1e88e5;box-shadow:0 0 0 2px rgba(30,136,229,.15)}
+#drugList{ width:100%; border:1px solid #c1d2e8;border-radius:12px;padding:12px;background:#fff; min-height:360px; }
+.tabs{margin:16px 0 0 0} .tabs input{display:none}
+.tabs label{ display:inline-block;padding:14px 22px;margin-right:10px;border:1px solid #cfe0f5;border-bottom:0;
+  background:#d3e1f7;color:#44525f;border-radius:12px 12px 0 0;cursor:pointer }
+.tabs label:hover{background:#e1ecff}
+.tabs input:checked + label{ background:#eaf3ff;color:#1e88e5;font-weight:900;border-color:#cfe0f5 }
+table.dose{border-collapse:collapse;width:100%;background:#fff}
+table.dose th,table.dose td{border:1px solid #e0e9f6;padding:16px 18px;vertical-align:top}
+table.dose th{background:#eaf3ff;color:#415160;font-weight:900}
+table.dose tr{font-size:28px} table.dose tr:hover td{background:#f3f9ff}
+.match{border:2px solid #1e88e5 !important;color:#1e88e5;font-weight:900}
+.muted{color:#6c7580}
+.title-md.is-hidden{display:none;} .title-md.is-hidden + #regTabs{margin-top:0;}
+input::-ms-clear{display:none;width:0;height:0} input::-ms-reveal{display:none;width:0;height:0}
+#rowScr, #rowCys { margin-bottom: 6px; } #rowScr + .formrow, #rowCys + .formrow { margin-top: 6px; }
+#rowScr .help, #rowCys .help { margin-top: 2px !important; }
+
+/* ===== Spectrum board (compact grid, vertical labels) ===== */
+#specWrap{margin-top:12px}
+#specLegend{font-size:18px;color:#556; margin:4px 0 8px}
+#wrap{max-width:900px; position:relative; overflow:visible}
+#master{border-collapse:collapse; font-size:16px; color:#222; width:100%}
+#master td{border:2px solid #000; padding:4px 6px; vertical-align:middle; text-align:center}
+#master .sub td{border-style:dotted}
+#master .blank{border:0 !important;background:#fff}
+#master .zone{background:#fff;word-wrap:break-word;word-break:break-word}
+#master .small{font-size:13px;color:#444}
+#master .pad0{padding:0}
+#master .no-bb{border-bottom:0 !important} #master .no-tb{border-top:0 !important}
+#master col.c1{width:60%} #master col.c2{width:20%} #master col.c3{width:20%}
+#master .inner{width:100%;border-collapse:collapse}
+#master .inner td{border:0}
+#master .inner.sub td{border:2px dotted #888}
+#master .w8{width:85%} .w2{width:15%} .half{width:50%} .qtr{width:25%}
+.solid{background:#1f66ff !important;color:#fff;font-weight:bold}
+.alt{background:#aecdff !important}
+.divider td{ border:0; padding:0; height:0; position:relative; overflow:visible }
+.hline{ position:absolute; left:0; right:0; top:-1px; height:2px; background:#000; margin:0; z-index:2; pointer-events:none }
+.hline:before{ content:""; position:absolute; right:-30px; top:50%; margin-top:-1px; width:30px; height:2px; background:#000; z-index:2 }
+.hline:after{ content:""; position:absolute; right:-38px; top:50%; margin-top:-5px; width:0; height:0;
+  border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:8px solid #000; z-index:3 }
+#offboard{ position:absolute; right:-6px; bottom:-10px; font-size:12px; color:#1f66ff; white-space:nowrap }
+#offboard span{margin-left:10px}
+
+/* ===== Drug Info (features/indications/adverse) ===== */
+.extra{margin-top:12px;border-top:1px dashed #d6e2f2;padding-top:12px}
+.info-col{display:inline-block;vertical-align:top;width:49%;box-sizing:border-box;padding-right:8px}
+.info-col h4{margin:6px 0 4px;font-size:24px;color:#2b3a42}
+.info-col ul{margin:4px 0 10px 18px;padding:0}
+
+#snack{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2f3438;color:#fff;padding:12px 16px;border-radius:10px;display:none}
+</style>
+
+<script language="JScript">
+/* ===== Version history ===== */
+var VERSION_HISTORY = [
+  { ver:"2.3", date:"2025-08-17", changes:[
+      "スペクトラム表（縦書きコンパクト）を統合／塗りつぶし再現",
+      "PIPC / CTM / CTLZ-TAZ を追加（腎機能別投与量・スペクトラム連携）",
+      "PO剤は同成分IVと同一スペクトラム表示（alias）"
+  ]},
+  { ver:"2.2", date:"2025-08-15", changes:["スペクトラム、適応疾患、副作用を追加"]},
+  { ver:"2.1", date:"2025-08-15", changes:["レジメン欄の見出し非表示・余白調整"]},
+  { ver:"2.0", date:"2025-08-15", changes:["セグメントUI再設計・透析フォームの位置調整"]},
+  { ver:"1.0", date:"2025-08-14", changes:["初版（Cockcroft–GaultのCrCl計算）"]}
+];
+function latestVersion(){ return VERSION_HISTORY[0].ver; }
+function showVersionHistory(){
+  var lines=["=== バージョン履歴 ==="];
+  for(var i=0;i<VERSION_HISTORY.length;i++){
+    var v=VERSION_HISTORY[i];
+    lines.push("Ver " + v.ver + "  (" + v.date + ")");
+    for(var j=0;j<v.changes.length;j++) lines.push("  - " + v.changes[j]);
+    if(i < VERSION_HISTORY.length-1) lines.push("");
+  }
+  alert(lines.join("\n"));
+}
+
+/* ===== 左リスト：フォーム util ===== */
+function $(id){return document.getElementById(id);}
+function addClass(el,c){if(!el)return; if((" "+el.className+" ").indexOf(" "+c+" ")<0) el.className=el.className?el.className+" "+c:c;}
+function buildLabel(code){var en=drugNames[code]||"";return en?(code+"（"+en+"）"):code;}
+function getRoute(){var r=document.getElementsByName("route");for(var i=0;i<r.length;i++)if(r[i].checked)return r[i].value;return "IV";}
+function getGender(){var r=document.getElementsByName("gender");for(var i=0;i<r.length;i++)if(r[i].checked)return r[i].value;return "M";}
+function getMethod(){var r=document.getElementsByName("renalMethod");for(var i=0;i<r.length;i++)if(r[i].checked)return r[i].value;return "CG";}
+function makeLabel(min,max){
+  if(min>=100) return "100−"; if(min>=80 && max>min) return "80−"+max;
+  if(min>=60 && max>min) return "60−"; if(min>=50 && max>min) return "50−";
+  if(min>=40 && max>min) return "40−"+max; if(min>=30 && max>min) return "30−"+max;
+  if(min>=25 && max>min) return "25−"+max; if(min>=20 && max>min) return "20−"+max;
+  if(min>=15 && max>min) return "15−"+max; if(min>=10 && max>min) return "10−"+max;
+  return "−15";
+}
+
+/* ===== ES3 polyfills ===== */
+if(!Object.keys){Object.keys=function(o){var a=[],k;for(k in o)if(o.hasOwnProperty(k))a.push(k);return a;};}
+if(!Array.prototype.forEach){Array.prototype.forEach=function(cb,ctx){for(var i=0;i<this.length;i++) if(i in this) cb.call(ctx,this[i],i,this);};}
+
+/* ===== Drug master (names/category) ===== */
+var drugNames={
+  /* IV */
+  "PCG":"Penicillin G","ABPC":"Ampicillin","ABPC/SBT":"Ampicillin/Sulbactam",
+  "PIPC":"Piperacillin","PIPC/TAZ":"Piperacillin/Tazobactam",
+  "CEZ":"Cefazolin","CTM":"Cefotiam","CMZ":"Cefmetazole","CTRX":"Ceftriaxone","CTX":"Cefotaxime",
+  "CAZ":"Ceftazidime","CFPM":"Cefepime","CPZ/SBT":"Cefoperazone/Sulbactam","CTLZ/TAZ":"Ceftolozane/Tazobactam",
+  "MEPM":"Meropenem","AZT":"Aztreonam",
+  "LVFX":"Levofloxacin","MINO":"Minocycline","ST":"Trimethoprim/Sulfamethoxazole",
+  "DAP":"Daptomycin","LZD":"Linezolid","CLDM":"Clindamycin","AZM":"Azithromycin","MNZ":"Metronidazole",
+  /* PO */
+  "AMPC":"Amoxicillin","AMPC/CVA":"Amoxicillin/Clavulanate","CEX":"Cephalexin","CCL":"Cefaclor",
+  "CFDN":"Cefdinir","CFPN-PI":"Cefditoren pivoxil",
+  "AZM_PO":"Azithromycin","CAM":"Clarithromycin","LVFX_PO":"Levofloxacin","DOXY":"Doxycycline",
+  "MINO_PO":"Minocycline","ST_PO":"Trimethoprim/Sulfamethoxazole",
+  "FLCZ_PO":"Fluconazole","OSV":"Oseltamivir","ZNV":"Zanamivir","RNV":"Laninamivir",
+  "VCV":"Valacyclovir","MOL":"Molnupiravir","PAX":"Nirmatrelvir/Ritonavir",
+  "ATV":"Atovaquone","CLDM_PO":"Clindamycin","MNZ_PO":"Metronidazole"
+};
+var drugCategory={
+  "PCG":"Penicillin","ABPC":"Penicillin","ABPC/SBT":"Penicillin","PIPC":"Penicillin","PIPC/TAZ":"Penicillin",
+  "CEZ":"Cephalosporin","CTM":"Cephalosporin","CMZ":"Cephalosporin","CTRX":"Cephalosporin","CTX":"Cephalosporin",
+  "CAZ":"Cephalosporin","CFPM":"Cephalosporin","CPZ/SBT":"Cephalosporin","CTLZ/TAZ":"Cephalosporin",
+  "MEPM":"Carbapenem","AZT":"Monobactam",
+  "LVFX":"FQ","MINO":"Tetracycline","ST":"Other ABX","DAP":"Other ABX","LZD":"Other ABX",
+  "CLDM":"Other ABX","AZM":"Macrolide","MNZ":"Other ABX",
+  "AMPC":"Penicillin","AMPC/CVA":"Penicillin","CEX":"Cephalosporin","CCL":"Cephalosporin",
+  "CFDN":"Cephalosporin","CFPN-PI":"Cephalosporin",
+  "AZM_PO":"Macrolide","CAM":"Macrolide","LVFX_PO":"FQ","DOXY":"Tetracycline","MINO_PO":"Tetracycline","ST_PO":"Other ABX",
+  "FLCZ_PO":"Antifungal","OSV":"Antiviral","ZNV":"Antiviral","RNV":"Antiviral","VCV":"Antiviral","MOL":"Antiviral",
+  "PAX":"Antiviral","ATV":"Other","CLDM_PO":"Other ABX","MNZ_PO":"Other ABX"
+};
+
+/* ===== Dosing tables ===== */
+var drugData = {
+  /* --- 既存（抜粋は省略。必要部分は保持） --- */
+  /* ペニシリン系 */
+  "PCG":{route:"IV",tables:[{name:"標準投与量",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 200–400万単位 1日6回（疾患別上限あり）"},
+    {min:30,max:50 ,label:"30−50",dose:"（目安）通常量の50–75%を分3–4"},
+    {min:10,max:30 ,label:"10−30",dose:"（目安）通常量の25–50%を分2–3"},
+    {min:0 ,max:10 ,label:"−10",  dose:"（目安）通常量の25%程度 1日2–4回"}
+  ],dialysis:{HD:"20–25%を2–4回分割（透析後）",PD:"20–25%を2–4回分割",CRRT:"50–75%を4回分割"}}],note:"K負荷に留意。"},
+
+  "ABPC":{/* ←（既存のまま） */ route:"IV",tables:[{name:"標準投与量",
+    renal:[{min:50,max:9999,label:"50−",dose:"1回 2g 1日4回"},{min:30,max:50,label:"30−50",dose:"1回 2g 1日3回"},
+           {min:15,max:30,label:"15−30",dose:"1回 2g 1日2回"},{min:0,max:15,label:"−15",dose:"1回 2g 1日1回"}],
+    dialysis:{HD:"1回 2g 1日1回（透析後）",PD:"1回 2g 1日1回",CRRT:"1回 2g 1日3回"}}],note:"腸球菌/リステリア第一選択。"},
+
+  "ABPC/SBT":{/*（既存）*/ route:"IV",tables:[{name:"投与量（最大12 g/day）",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 3g 1日4回（重症は増量可）"},
+    {min:15,max:30,label:"15−30",dose:"1回 3g 1日2回"},
+    {min:0 ,max:15,label:"−15",dose:"1回 3g 1日1回"}],
+    dialysis:{HD:"1回 3g 1日1回（透析後）",PD:"1回 3g 1日1回",CRRT:"1回 3g 1日2回"}}],note:"SBTがAcinetobacterに活性。"},
+
+  /* === 新規：PIPC（PDF 6〜9頁のレンジを再構成） === */
+  "PIPC":{route:"IV",
+    tables:[
+      {name:"標準（最大 16 g/day 目安）",
+       renal:[
+         {min:50,max:9999,label:"50−",  dose:"1回 4g 6–8時間毎"},
+         {min:10,max:50, label:"10−50", dose:"1回 2–4g 8–12時間毎"},
+         {min:0 ,max:10, label:"−10",   dose:"1回 2g 8–12時間毎"}
+       ],
+       dialysis:{HD:"1回 2g 8時間毎（透析後）",PD:"1回 2g 8–12時間毎",CRRT:"1回 2–4g 6–8時間毎"}
+      }
+    ],
+    note:"緑膿菌等GNR中心。MSSA/バクテロイデスへの感受性はなし。［参考：PDF p.6–9］"
+  },
+
+  "PIPC/TAZ":{/*（既存）*/ route:"IV",tables:[
+    {name:"重症/緑膿菌（長時間投与可）",
+     renal:[
+       {min:100,max:9999,label:"100−",dose:"1回 4.5g 1日4回（各3h投与可）"},
+       {min:40, max:100,label:"40−100",dose:"1回 4.5g 1日4回"},
+       {min:20, max:40, label:"20−40", dose:"1回 4.5g 1日3回"},
+       {min:0 , max:20, label:"−20",   dose:"1回 4.5g 1日2回、または 2.25g 1日4回"}
+     ],
+     dialysis:{HD:"4.5g 1日2回 または 2.25g 1日3回（透析後）",PD:"同左",CRRT:"4.5g 1日3回 または 2.25g 1日4回"}
+    }
+  ],note:"重症は長時間投与3h併用を検討。"},
+
+  /* セフェム */
+  "CEZ":{/*（既存）*/ route:"IV",tables:[{name:"投与量",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 2g 1日3回"},
+    {min:30,max:50 ,label:"30−50",dose:"重症：1回 2g 1日3回／それ以外：1回 1g 1日3回"},
+    {min:10,max:30 ,label:"10−30",dose:"重症：1回 2g 1日2回／それ以外：1回 1g 1日2回"},
+    {min:0 ,max:10 ,label:"−10",  dose:"1回 1g 1日1回"}],dialysis:{HD:"週3回：2g–2g–3g（透析後）",PD:"1回 1g 1日1回",CRRT:"1回 2g 1日2回"}}],
+    note:"MSSA第一選択。"},
+
+  /* === 新規：CTM（セフォチアム、PDF 15–17頁） === */
+  "CTM":{route:"IV",
+    tables:[
+      {name:"標準",
+        renal:[
+          {min:50,max:9999,label:"50−",  dose:"1回 1g 8–12時間毎"},
+          {min:10,max:50, label:"10−50", dose:"1回 1g 12時間毎"},
+          {min:0 ,max:10, label:"−10",   dose:"1回 1g 24時間毎"}
+        ],
+        dialysis:{HD:"1回 1g 24時間毎（透析後）",PD:"1回 1g 24時間毎",CRRT:"1回 1g 12–24時間毎"}
+      }
+    ],
+    note:"インフルエンザ菌・モラキセラ・PEKに良好。腹腔炎には不向き。［参考：PDF p.16］"
+  },
+
+  "CMZ":{/*（既存）*/ route:"IV",tables:[{name:"投与量",renal:[
+    {min:80,max:9999,label:"80−",dose:"1回 1–2g 1日3回"},
+    {min:30,max:80 ,label:"30−80",dose:"1回 1–2g 1日2回"},
+    {min:10,max:30 ,label:"10−30",dose:"1回 1–2g 1日1回"},
+    {min:0 ,max:10 ,label:"−10",  dose:"1回 2g 2日に1回"}],dialysis:{HD:"2g 週3回（透析後）",PD:"2g 2日に1回"}}],
+    note:"嫌気性（Bacteroides）に強い。"},
+
+  "CTRX":{/*（既存）*/ route:"IV",tables:[
+    {name:"標準（腎機能調整不要）",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"1回 1–2g 1日1回"}],
+     dialysis:{HD:"1–2g 1日1回（※MIC≤1：2g 週3回 透析後）",PD:"1–2g 1日1回"}}
+  ],note:"胆泥注意・Ca製剤注意。"},
+
+  "CTX":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 2g 1日3回"},{min:10,max:50,label:"10−50",dose:"1回 2g 1日2回"},
+    {min:0 ,max:10 ,label:"−10",  dose:"1回 2g 1日1回"}],dialysis:{HD:"1回 2g 1日1回（透析後）",PD:"1回 2g 1日1回",CRRT:"1回 2g 1日2回"}}],
+    note:"髄膜炎時は増量。"},  
+
+  "CAZ":{/*（既存）*/ route:"IV",tables:[{name:"投与量（緑膿菌など）",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 2g 1日3回"},{min:30,max:50,label:"30−50",dose:"1回 2g 1日2回"},
+    {min:15,max:30,label:"15−30",dose:"1回 2g 1日1回"},{min:0,max:15,label:"−15",dose:"1回 1g 1日1回"}],
+    dialysis:{HD:"1–2g 週3回（透析後可）",PD:"1回 1g 1日1回",CRRT:"1回 2g 1日2–3回"}}],note:""},
+
+  "CFPM":{/*（既存）*/ route:"IV",tables:[
+    {name:"重症/緑膿菌",renal:[
+      {min:60,max:9999,label:"60−",dose:"1回 2g 1日3回"},
+      {min:30,max:60 ,label:"30−60",dose:"1回 2g 1日2回"},
+      {min:10,max:30 ,label:"10−30",dose:"1回 2g 1日1回 又は 1回 1g 1日2回"},
+      {min:0 ,max:10 ,label:"−10",  dose:"1回 1g 1日1回"}
+    ],dialysis:{HD:"1g 1日1回（透析後）／2g 週3回",PD:"1g 1日1回",CRRT:"2g 1日2回 又は 1g 1日3回"}}
+  ],note:"高用量で脳症に注意。"},
+
+  "CPZ/SBT":{/*（既存）*/ route:"IV",tables:[{name:"胆道系移行",renal:[
+    {min:15,max:9999,label:"15−",dose:"1回 2g 1日2回（必要に応じ増量可）"},
+    {min:0 ,max:15 ,label:"−15",dose:"1回 1g 1日2回（必要に応じ増量可）"}],dialysis:{HD:"2g 1日2回",PD:"2g 1日2回",CRRT:"2g 1日2回"}}],
+    note:"胆道系移行良好。"},
+
+  /* === 新規：CTLZ/TAZ（PDF 9頁のレンジを要約） === */
+  "CTLZ/TAZ":{route:"IV",
+    tables:[
+      {name:"標準（cIAI/UTI：1.5g q8h、HAP/VAP：3g q8h）",
+       renal:[
+         {min:50,max:9999,label:"50−",  dose:"1.5–3 g 8時間毎（適応・重症度で選択）"},
+         {min:30,max:50, label:"30−50", dose:"0.75–1.5 g 8時間毎"},
+         {min:15,max:30, label:"15−30", dose:"0.375–0.75 g 8時間毎"},
+         {min:0 ,max:15, label:"−15",   dose:"0.375 g 8–12時間毎（目安）"}
+       ],
+       dialysis:{HD:"初回 0.75 g → 0.375 g 8–12時間毎（透析後）",PD:"0.375–0.75 g 8–12時間毎",CRRT:"0.75–1.5 g 8時間毎"}
+      }
+    ],
+    note:"GNR広域（Serratiaも良好）。Bacteroides は条件付き。［参考：PDF p.9］"
+  },
+
+  /* モノバクタム／カルバペネム／その他（既存） */
+  "MEPM":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 1g 1日3回"},{min:25,max:50,label:"25−50",dose:"1回 1g 1日2回"},
+    {min:10,max:25,label:"10−25",dose:"1回 500mg 1日2回"},{min:0,max:10,label:"−10",dose:"1回 500mg 1日1回"}],
+    dialysis:{HD:"500mg 1日1回（透析後）",PD:"500mg 1日1回",CRRT:"1回 1g 1日3回"}}],note:""},
+  "AZT":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 1g 1日3回"},{min:10,max:30,label:"10−30",dose:"1回 1g 1日2回"},
+    {min:0 ,max:10 ,label:"−10",dose:"1回 1g 1日1回"}],dialysis:{HD:"1g 1日1回（透析後）",PD:"1g 1日1回",CRRT:"1g 1日3回 又は 2g 1日2回"}}],
+    note:"βL即時型アレルギーの代替。"},
+
+  "LVFX":{/*（既存）*/ route:"IV",tables:[{name:"標準（初回500mg）",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 500mg 1日1回"},
+    {min:20,max:50,label:"20−50",dose:"1回 250mg 1日1回"},
+    {min:0 ,max:20,label:"−20",dose:"1回 250mg 2日1回"}],dialysis:{HD:"250mg 2日1回（透析後）",PD:"250mg 2日1回"}}],
+    note:"QT、腱障害など注意。"},
+  "MINO":{/*（既存）*/ route:"IV",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"1回 100mg 1日2回"}]}],note:"経口化可。"},
+  "ST":{/*（既存）*/ route:"IV",tables:[{name:"腎機能別（目安）",renal:[
+    {min:30,max:9999,label:"30−",dose:"100%量"},{min:15,max:30,label:"15−30",dose:"50%量 分2"},
+    {min:0 ,max:15,label:"−15",dose:"25–33%量 1日1回"}],dialysis:{HD:"25–33%量 1日1回（透析後）",PD:"25–33%量 1日1回",CRRT:"100%"}}],note:""},
+  "DAP":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[
+    {min:30,max:9999,label:"30−",dose:"4–6 mg/kg 1日1回（重症 8–10 mg/kg）"},
+    {min:0 ,max:30 ,label:"−30",dose:"4–6 mg/kg 48時間毎（重症 8–10 mg/kg 48時間毎）"}],dialysis:{HD:"透析後投与",PD:"48時間毎"}}],note:"肺炎×"},
+  "LZD":{/*（既存）*/ route:"IV",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"600mg 12時間毎"}],dialysis:{HD:"600mg 12時間毎（透析後）"}}],note:"血小板減少など"},
+  "CLDM":{/*（既存）*/ route:"IV",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"600–900mg 8–12時間毎"}]}],note:"CDI注意"},
+  "AZM":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"500mg 1日1回"}]}],note:"QT注意"},
+  "MNZ":{/*（既存）*/ route:"IV",tables:[{name:"標準",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"500mg 8–12時間毎"}],dialysis:{HD:"調整不要（透析後）",PD:"調整不要"}}],note:""},
+
+  /* PO（既存） —— 投与量は割愛（元の定義を保持） */
+  "AMPC":{/* …既存… */ route:"PO",tables:[{name:"投与量",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 500mg 1日3回"},{min:0,max:30,label:"−30",dose:"1回 500mg 1日2回"}],dialysis:{HD:"500mg 1日2回（透析後）"}}]},
+  "AMPC/CVA":{/* …既存… */ route:"PO",tables:[{name:"投与量",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 500/125mg 1日3回"},{min:10,max:30,label:"10−30",dose:"1回 500/125mg 1日2回"},
+    {min:0,max:10,label:"−10",dose:"1回 500/125mg 1日1回"}],dialysis:{HD:"1回 500/125mg 1日1回（透析後）"}}]},
+  "CEX":{/* …既存… */ route:"PO",tables:[{name:"標準",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 500mg 1日4回"}, {min:15,max:30,label:"15−30",dose:"1回 500mg 1日3回"},
+    {min:0,max:15,label:"−15",dose:"1回 500mg 1日2回"}],dialysis:{HD:"1回 500mg 1日2回（透析後）"}}]},
+  "CCL":{/* …既存… */ route:"PO",tables:[{name:"投与量",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 250–500mg 1日3回"}, {min:10,max:30,label:"10−30",dose:"1回 250–500mg 1日2回"},
+    {min:0,max:10,label:"−10",dose:"1回 250mg 1日1回"}],dialysis:{HD:"250mg 1日1回（透析後）"}}]},
+  "CFDN":{/* …既存… */ route:"PO",tables:[{name:"投与量（最大300mg/day）",renal:[
+    {min:30,max:9999,label:"30−",dose:"1回 200mg 1日3回"}, {min:0,max:30,label:"−30",dose:"1回 200mg 1日2回"}],dialysis:{HD:"200mg 1日1回（透析後）"}}]},
+  "CFPN-PI":{/* …既存… */ route:"PO",tables:[{name:"投与量（最大600mg/day）",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 200mg 1日3回"}, {min:10,max:50,label:"10−50",dose:"1回 200mg 1日2回"},
+    {min:0,max:10,label:"−10",dose:"1回 200mg 2日1回"}],dialysis:{HD:"200mg 2日1回（透析後）"}}]},
+  "AZM_PO":{route:"PO",tables:[{name:"投与量",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"500mg 1日1回×3日 など"}]}]},
+  "CAM":{route:"PO",tables:[{name:"投与量",renal:[
+    {min:50,max:9999,label:"50−",dose:"200–400mg 1日2回"},{min:10,max:50,label:"10−50",dose:"200mg 1日2回"},
+    {min:0 ,max:10 ,label:"−10",dose:"200mg 1日1回"}],dialysis:{HD:"200mg 1日1回（透析後）"}}]},
+  "LVFX_PO":{route:"PO",tables:[{name:"標準（初回500mg）",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 500mg 1日1回"},{min:20,max:50,label:"20−50",dose:"1回 250mg 1日1回"},
+    {min:0 ,max:20 ,label:"−20",dose:"1回 250mg 2日1回"}],dialysis:{HD:"250mg 2日1回（透析後）"}}]},
+  "DOXY":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"初回200mg、以後100mg 12時間毎"}]}]},
+  "MINO_PO":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"1回 100mg 1日2回"}]}]},
+  "ST_PO":{route:"PO",tables:[{name:"腎機能別（%目安）",renal:[
+    {min:30,max:9999,label:"30−",dose:"100%量"},{min:15,max:30,label:"15−30",dose:"50%量 分2"},
+    {min:0 ,max:15,label:"−15",dose:"25–33%量 1日1回"}],dialysis:{HD:"25–33%量 1日1回（透析後）"}}]},
+  "CLDM_PO":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"咽頭炎 300mg 1日3回／他 450mg 1日3回"}]}]},
+  "MNZ_PO":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"嫌気性/膣トリコ：500mg 1日2回／CDI等：500mg 1日3回"}],dialysis:{HD:"調整不要（透析後）"}}]},
+  "FLCZ_PO":{route:"PO",tables:[{name:"投与量（初回は通常量）",renal:[
+    {min:50,max:9999,label:"50−",dose:"1回 400mg 1日1回（100–400mg）"},
+    {min:0 ,max:50 ,label:"−50",dose:"正常腎機能時の50%"}],dialysis:{HD:"100–400mg 週3回 透析後"}}]},
+  "OSV":{route:"PO",tables:[{name:"治療（5日）",renal:[
+    {min:30,max:9999,label:"30−",dose:"75mg 1日2回"},{min:10,max:30,label:"10−30",dose:"75mg 1日1回"},{min:0,max:10,label:"−10",dose:"30mg 2日1回"}]}]},
+  "ZNV":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"10mg（2吸入）1日2回×5日"}]}]},
+  "RNV":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"20mg 1回"}]}]},
+  "VCV":{route:"PO",tables:[{name:"HSV",renal:[
+    {min:50,max:9999,label:"50−",dose:"500mg 1日2回"},{min:30,max:50,label:"30−50",dose:"500mg 1日2回"},
+    {min:10,max:30,label:"10−30",dose:"500mg 1日1回"},{min:0,max:10,label:"−10",dose:"500mg 1日1回"}]}]},
+  "MOL":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"800mg 12時間毎×5日"}]}]},
+  "PAX":{route:"PO",tables:[{name:"COVID-19 治療",renal:[
+    {min:60,max:9999,label:"60−",dose:"Nirmatrelvir 300mg + Ritonavir 100mg 12時間毎×5日"},
+    {min:30,max:60,label:"30−60",dose:"Nirmatrelvir 150mg + Ritonavir 100mg 12時間毎×5日"},
+    {min:0,max:30,label:"−30",dose:"適応外/非推奨"}]}]},
+  "ATV":{route:"PO",tables:[{name:"腎機能調整不要",renal:[{min:0,max:9999,label:"腎機能調整不要",dose:"1500mg 1日2回（脂肪食で）"}]}]}
+};
+
+/* ===== Spectrum board definitions — from stand‑alone program ===== */
+
+/* 薬剤クラス（表示ピル用） */
+var classMap={
+  "PCG":"Penicillin","ABPC":"Penicillin","ABPC/SBT":"Penicillin","PIPC":"Penicillin","PIPC/TAZ":"Penicillin",
+  "CEZ":"Cephalosporin","CEX":"Cephalosporin","CTM":"Cephalosporin","CCL":"Cephalosporin","CMZ":"Cephalosporin",
+  "CTRX":"Cephalosporin","CTX":"Cephalosporin","CAZ":"Cephalosporin","CFPM":"Cephalosporin","CPZ/SBT":"Cephalosporin",
+  "CTLZ/TAZ":"Cephalosporin","MEPM":"Carbapenem","AZT":"Monobactam",
+  "LVFX":"FQ","MINO":"Tetracycline","ST":"Other ABX","DAP":"Other ABX","LZD":"Other ABX","VCM":"Other ABX","CLDM":"Other ABX","AZM":"Macrolide","MNZ":"Other ABX",
+  "AMPC":"Penicillin","AMPC/CVA":"Penicillin"
+};
+
+/* 旧ID→新セル互換（必要最小限） */
+var aliasMapOld={"z_pek_ek":["z_ecoli","z_kleb"],"z_pek_pm_ck":["z_pmir","z_ckos"]};
+function expand(ids){var out=[],i,j;ids=ids||[];for(i=0;i<ids.length;i++){var id=ids[i],a=aliasMapOld[id];if(a){for(j=0;j<a.length;j++)out.push(a[j]);}else out.push(id);}return out;}
+function k(solid,gray,note,tags){return{solid:expand(solid||[]),gray:expand(gray||[]),note:note||"",tags:tags||[]};}
+
+/* ===== スペクトラム定義 S（着色対象セルID） ===== */
+/* ※元スクリプトの定義を移植。ここでは一部を抜粋／追補（PIPC, CTM, CTLZ/TAZを含む） */
+var S={
+  "PCG":      k(["z_strep","z_pneumococcus","z_nmen"], [], "レンサ球菌/肺炎球菌/髄膜炎菌に有効"),
+  "ABPC":     k(["z_strep","z_efaecalis","z_listeria"], ["z_ecoli","z_pmir","z_pneumococcus"], "E.coli/P. mirabilis は感性株あり（薄青）。"),
+  "AMPC":     k(["z_strep","z_efaecalis","z_listeria"], ["z_ecoli","z_pmir","z_pneumococcus"], "ABPC相当（薄青）。"),
+  "ABPC/SBT": k(["z_mssa","z_strep","z_pneumococcus","z_nmen","z_listeria","z_efaecalis","z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_morganella","z_hflu","z_mcat","z_oral","z_bacteroides","z_acinetobacter"],[], "BL阻害薬配合。"),
+  "AMPC/CVA": k(["z_mssa","z_strep","z_pneumococcus","z_nmen","z_listeria","z_efaecalis","z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_morganella","z_hflu","z_mcat","z_oral","z_bacteroides"],[], "ABPC/SBT相当（Acinetobacter×）。"),
+
+  /* NEW */
+  "PIPC":     k(["z_strep","z_pneumococcus","z_efaecalis","z_listeria","z_nmen","z_mcat","z_hflu","z_ecoli","z_kleb","z_pmir","z_pvul","z_pseudomonas","z_ampc_ent","z_serr","z_morganella","z_acinetobacter"],["z_bacteroides"], "Bacteroides は薄青。"),
+  "PIPC/TAZ": k(["z_mssa","z_strep","z_pneumococcus","z_listeria","z_nmen","z_efaecalis","z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_hflu","z_mcat","z_pseudomonas","z_oral","z_bacteroides","z_acinetobacter"],["z_esbl","z_ampc_ent","z_serr","z_morganella"], "AmpC/ESBLは薄青。"),
+
+  "CEZ":      k(["z_mssa","z_strep"],["z_ecoli","z_kleb","z_pmir","z_ckos"], "肺炎球菌は×。"),
+
+  /* NEW */
+  "CTM":      k(["z_mcat","z_hflu","z_nmen","z_ecoli","z_kleb","z_pmir","z_ckos"], ["z_mssa","z_strep"], "呼吸器GNRとPEK中心。"),
+
+  "CMZ":      k(["z_mssa","z_strep","z_nmen","z_mcat","z_hflu","z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_morganella","z_bacteroides"], [], "セファマイシン（嫌気◎）。"),
+  "CTRX":     k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_hflu","z_mcat","z_nmen","z_mssa","z_strep","z_pneumococcus"],["z_ampc_ent","z_serr","z_morganella"],""),
+  "CTX":      k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_hflu","z_mcat","z_nmen","z_mssa","z_strep","z_pneumococcus"],["z_ampc_ent","z_serr","z_morganella"],""),
+  "CAZ":      k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_hflu","z_mcat","z_pseudomonas","z_nmen","z_acinetobacter"],["z_ampc_ent","z_serr","z_morganella"],""),
+  "CFPM":     k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_pseudomonas","z_mssa","z_strep","z_pneumococcus","z_ampc_ent","z_serr","z_morganella","z_hflu","z_mcat","z_acinetobacter","z_nmen"], [], ""),
+
+  "CPZ/SBT":  k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_pseudomonas","z_oral","z_bacteroides","z_hflu","z_mcat","z_strep"],["z_mssa"], "CAZ相当＋嫌気"),
+
+  /* NEW */
+  "CTLZ/TAZ": k(["z_mcat","z_hflu","z_ecoli","z_kleb","z_pvul","z_pmir","z_ampc_ent","z_ckos","z_morganella","z_pseudomonas","z_serr"], ["z_bacteroides"], "C/T：GNR広域"),
+
+  "AZT":      k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_hflu","z_mcat","z_pseudomonas","z_nmen","z_ampc_ent","z_serr","z_morganella"], [], "陽性/嫌気×"),
+  "MEPM":     k(["z_strep","z_mssa","z_pneumococcus","z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_ampc_ent","z_serr","z_morganella","z_pseudomonas","z_acinetobacter","z_esbl","z_oral","z_bacteroides","z_hflu","z_mcat","z_nmen","z_listeria"], [], ""),
+
+  "LVFX":     k(["z_ecoli","z_kleb","z_pmir","z_ckos","z_pvul","z_strep","z_pneumococcus","z_hflu","z_mcat","z_pseudomonas","z_mssa","z_nmen","z_ampc_ent","z_serr","z_morganella","z_acinetobacter"], [], ""),
+  "AZM":      k(["z_nmen","z_mcat","z_hflu"], ["z_mssa","z_strep","z_pneumococcus"], ""),
+  "MINO":     k(["z_mssa","z_strep","z_pneumococcus","z_hflu","z_mcat","z_ckos","z_ecoli","z_kleb"], ["z_listeria","z_nmen","z_ampc_ent","z_serr","z_acinetobacter","z_bacteroides","z_mrsa","z_steno","z_coryne"], ""),
+  "ST":       k(["z_mssa","z_listeria","z_nmen","z_mcat","z_hflu","z_ecoli","z_pmir","z_pvul","z_ampc_ent","z_ckos","z_serr","z_morganella","z_acinetobacter"], ["z_kleb","z_steno","z_strep","z_pneumococcus","z_mrsa"], ""),
+  "CLDM":     k(["z_strep","z_pneumococcus","z_mssa","z_oral"], ["z_bacteroides","z_mrsa"], ""),
+  "MNZ":      k(["z_oral","z_bacteroides"], [], "嫌気スペシャリスト"),
+  "DAP":      k(["z_mrsa","z_mssa","z_efaecalis","z_efaecium","z_strep","z_pneumococcus","z_coryne","z_listeria"], [], ""),
+  "LZD":      k(["z_mrsa","z_mssa","z_efaecalis","z_efaecium","z_strep","z_pneumococcus","z_coryne","z_listeria","z_oral","z_bacteroides"], [], "")
+};
+
+/* PO→IV スペクトラム alias（同成分は同じ定義を参照） */
+var specAlias={
+  "AZM_PO":"AZM","LVFX_PO":"LVFX","MINO_PO":"MINO","ST_PO":"ST","CLDM_PO":"CLDM","MNZ_PO":"MNZ"
+};
+
+/* ===== onload ===== */
+window.onload=function(){
+  var vb=$("verbtn"); if(vb) vb.innerText="Ver "+latestVersion();
+  populateDrugList();
+  document.onkeydown=function(e){e=e||window.event; if(e.keyCode===13) calc(); if(e.keyCode===27) clearForm();};
+  renderTabs(); renderTable(); updateRenalFields(); adjustDrugListHeight();
+  window.onresize=adjustDrugListHeight;
+  paintForSelectedDrug();
+};
+
+/* ===== 左リスト生成 ===== */
+function populateDrugList(){
+  var route=getRoute(), cat=$("category").value, q=$("search").value.toLowerCase();
+  var sel=$("drugList"); sel.options.length=0;
+  var ks=Object.keys(drugData); ks.sort();
+  for(var i=0;i<ks.length;i++){
+    var k=ks[i], d=drugData[k]; if(!d||d.route!==route) continue;
+    if(cat && (drugCategory[k]||"")!==cat) continue;
+    var hay=(k+" "+(drugNames[k]||"")).toLowerCase(); if(q && hay.indexOf(q)<0) continue;
+    var o=document.createElement("option"); o.value=k; o.text=buildLabel(k); sel.add(o);
+  }
+  if(sel.options.length===0){var o=document.createElement("option");o.value="";o.text="（該当なし）";sel.add(o);}
+  sel.selectedIndex=0; onDrugChange();
+}
+function filterDrugs(){ populateDrugList(); }
+function onRouteChange(){ populateDrugList(); }
+
+/* ===== レジメン（タブ） ===== */
+function renderTabs(){
+  var code=$("drugList").value, d=drugData[code]||{}, tabs=d.tables||[], html='<div class="tabs">';
+  for(var i=0;i<tabs.length;i++){ var id="rg"+i;
+    html+='<input type="radio" name="regimen" id="'+id+'" value="'+i+'" '+(i===0?'checked':'')+' onclick="renderTable()"><label for="'+id+'">'+tabs[i].name+'</label>';
+  }
+  html+='</div>'; $("regTabs").innerHTML=html;
+}
+function onDrugChange(){ renderTabs(); renderTable(); $("note").innerText=(drugData[$("drugList").value]||{}).note||""; $("resultLong").innerText=""; $("resultShort").innerText=""; $("rec").innerText=""; paintForSelectedDrug(); }
+
+/* ===== 表（用量） ===== */
+function renderTable(){
+  var code=$("drugList").value, d=drugData[code]||{}, rads=document.getElementsByName("regimen");
+  var idx=0; for(var i=0;i<rads.length;i++){if(rads[i].checked){idx=parseInt(rads[i].value,10);break;}}
+  var t=(d.tables||[])[idx]||{};
+  var html='<table class="dose"><tr><th>CrCl / 透析</th><th>投与量・投与方法</th></tr>';
+  var rs=t.renal||[];
+  for(var j=0;j<rs.length;j++){ var L=rs[j].label||makeLabel(rs[j].min,rs[j].max);
+    html+='<tr id="renal'+j+'"><td>'+L+'</td><td>'+rs[j].dose+'</td></tr>'; }
+  var dls=t.dialysis||{}, order=[["HD","血液透析"],["PD","腹膜透析"],["CRRT","持続血液透析"]];
+  for(var k=0;k<order.length;k++){ var key=order[k][0], nm=order[k][1]; if(dls[key]) html+='<tr id="'+key+'"><td>'+nm+'</td><td>'+dls[key]+'</td></tr>'; }
+  html+='</table>'; $("doseTable").innerHTML=html;
+}
+
+/* ===== 腎機能式 ===== */
+function extractNumber(text){
+  if(text==null) return NaN; var s=""+text;
+  s=s.replace(/[\uFF10-\uFF19]/g,function(ch){return String.fromCharCode(ch.charCodeAt(0)-0xFF10+48);});
+  s=s.replace(/\uFF0E/g,"."); s=s.replace(/\uFF0C/g,","); s=s.replace(/,/g,".");
+  var m=/([0-9]+(?:\.[0-9]+)?)/.exec(s); return m?parseFloat(m[1]):NaN;
+}
+function normalizeScrField(){ var v=$("scr").value; var n=extractNumber(v); if(!isNaN(n)) $("scr").value=n; }
+function normalizeCysField(){ var v=$("cysc").value; var n=extractNumber(v); if(!isNaN(n)) $("cysc").value=n; }
+function cgCrCl(age,wt,scr,isFemale){ var c=((140-age)*wt)/(72*scr); if(isFemale) c*=0.85; return Math.round(c*10)/10; }
+function egfrCys(age,cysc,isFemale){ var g=104*Math.pow(cysc,-1.019)*Math.pow(0.996,age)*(isFemale?0.929:1); return Math.round(g*10)/10; }
+function scrAtCrCl(target,age,wt,isFemale){ var k=((140-age)*wt)/(72*(isFemale?0.85:1)); return Math.round((k/target)*1000)/1000; }
+function cysAtEgfr(target,age,isFemale){ var K=104*Math.pow(0.996,age)*(isFemale?0.929:1); var c=Math.pow(K/target,1/1.019); return Math.round(c*1000)/1000; }
+
+/* ===== 計算 ===== */
+function makeShortDoseText(dose, code){
+  if(!dose) return ""; var m=/1\s*回\s*([0-9.]+)\s*(mg|g)\s*1\s*日\s*([0-9.]+)\s*回/.exec(dose);
+  if(m){ var v=m[1]+m[2], n=parseFloat(m[3]); if(n>0){ var q=Math.round((24/n)*10)/10; var qtxt=(q%1===0)?(q.toString().replace(/\.0$/,"")):q; return code+" "+v+" q"+qtxt+"hr";}}
+  var m2=/1\s*回\s*([0-9.]+)\s*(mg|g)/.exec(dose); if(m2){ return code+" "+m2[1]+m2[2]; } return code+" "+dose.replace(/\s+/g," ");
+}
+function calc(){
+  normalizeScrField(); normalizeCysField();
+  var age=extractNumber($("age").value), wt=extractNumber($("weight").value),
+      scr=extractNumber($("scr").value), cysc=extractNumber($("cysc").value);
+  $("e_age").innerText=$("e_wt").innerText=$("e_scr").innerText=$("e_cys").innerText="";
+  var ok=true, female=(getGender()==="F"), method=getMethod();
+  if(isNaN(age)||age<=0){$("e_age").innerText="有効な年齢を入力"; ok=false;}
+  if(isNaN(wt)||wt<=0){$("e_wt").innerText="有効な体重を入力"; ok=false;}
+  if(method==="CG"){ if($("rowScr").style.display!=="none"){ if(isNaN(scr)||scr<=0){$("e_scr").innerText="有効な Cr を入力"; ok=false;} } }
+  else{ if($("rowCys").style.display!=="none"){ if(isNaN(cysc)||cysc<=0){$("e_cys").innerText="有効な CysC を入力"; ok=false;} } }
+  if(!ok){$("resultLong").innerHTML='<span style="color:#c62828">入力を確認してください</span>'; $("resultShort").innerText=""; $("rec").innerText=""; return;}
+
+  var renalVal=(method==="CG")?cgCrCl(age,wt,scr,female):egfrCys(age,cysc,female);
+  var code=$("drugList").value, d=drugData[code]||{}, idx=0, rads=document.getElementsByName("regimen");
+  for(var i=0;i<rads.length;i++){if(rads[i].checked){idx=parseInt(rads[i].value,10);break;}}
+  var t=(d.tables||[])[idx]||{}, mode=$("dialysis").value, dose="", matchID="", nextMin=null, nextDose="";
+  if(mode!=="None" && t.dialysis && t.dialysis[mode]){dose=t.dialysis[mode]; matchID=mode;}
+  else if(t.renal){
+    for(var j=0;j<t.renal.length;j++){
+      var rr=t.renal[j];
+      if(renalVal>=rr.min && renalVal<rr.max){dose=rr.dose; matchID="renal"+j;
+        for(var k=j-1;k>=0;k--){ if(t.renal[k].min>rr.min){ nextMin=t.renal[k].min; nextDose=t.renal[k].dose; break; } }
+        break;
+      }
+    }
+  }
+  renderTable(); if(matchID){ addClass($(matchID),"match"); }
+  var en=drugNames[code]||"", name=en?(code+"（"+en+"）"):code, head=(method==="CG")?"CrCl":"eGFRcys";
+  $("resultLong").innerText=head+": "+renalVal+" mL/min  →  "+name+"（"+(t.name||"") +"）  "+(dose||"該当なし");
+  $("resultShort").innerText=head+": "+renalVal+" mL/min  , "+makeShortDoseText(dose, code);
+
+  var rec="";
+  if(nextMin!=null && nextDose){
+    if(method==="CG"){ var thr=scrAtCrCl(nextMin,age,wt,female);
+      rec="※腎機能改善の目安：血清Crが「"+thr+" mg/dL 未満」（≒ "+head+" ≥ "+nextMin+" mL/min）で、用量を「"+nextDose+"」へ増量検討。";
+    }else{ var thrC=cysAtEgfr(nextMin,age,female);
+      rec="※腎機能改善の目安：CysCが「"+thrC+" mg/L 未満」（≒ "+head+" ≥ "+nextMin+" mL/min）で、用量を「"+nextDose+"」へ増量検討。";
+    }
+  }
+  $("rec").innerText=rec;
+}
+
+/* 体重チップ */
+function setQuickWeight(v){ $("weight").value=v; }
+
+/* 高さ調整 */
+function viewportHeight(){ return (document.documentElement && document.documentElement.clientHeight)
+  ? document.documentElement.clientHeight : (document.body ? document.body.clientHeight : 700); }
+function adjustDrugListHeight(){
+  var el=$("drugList"); if(!el) return; var rect=el.getBoundingClientRect?el.getBoundingClientRect():{top:0};
+  var vh=viewportHeight(), bottomPad=28, h=Math.max(360, vh-rect.top-bottomPad); el.style.height=h+"px";
+}
+
+/* ===== Spectrum board — paint routines ===== */
+function getByClass(cls){ if(document.querySelectorAll){return document.querySelectorAll("."+cls);}
+  var a=document.getElementsByTagName("*"),r=[],i; for(i=0;i<a.length;i++){ if((" "+a[i].className+" ").indexOf(" "+cls+" ")>-1) r.push(a[i]); } return r; }
+function removeClass(el,c1,c2){ if(!el) return; var s=" "+el.className+" "; if(c1)while(s.indexOf(" "+c1+" ")>-1)s=s.replace(" "+c1+" "," ");
+  if(c2)while(s.indexOf(" "+c2+" ")>-1)s=s.replace(" "+c2+" "," "); el.className=s.replace(/^\s+|\s+$/g,""); if(!el.className)el.className="zone"; }
+function setOffboard(tags){ var box=$("offboard"); if(!box) return; box.innerHTML=""; if(!tags || !tags.length) return;
+  for(var i=0;i<tags.length;i++){ var sp=document.createElement("span"); sp.innerText=tags[i]; box.appendChild(sp); } }
+function setHfluLabel(blpar){ var el=$("z_hflu"); if(!el) return; el.innerHTML= blpar ? "H. influenzae<br><span class='small'>(BLPAR)</span>" : "H. influenzae"; }
+function clearPaint(){
+  var nodes=getByClass("zone"); for(var i=0;i<nodes.length;i++){ removeClass(nodes[i],"solid","alt"); }
+  setOffboard([]); setHfluLabel(false);
+}
+function paint(code){
+  clearPaint();
+  var def=S[code]; if(!def) return;
+  for(var i=0;i<def.solid.length;i++){ var el=$(def.solid[i]); if(el) addClass(el,"solid"); }
+  for(var j=0;j<def.gray.length;j++){ var el2=$(def.gray[j]); if(el2) addClass(el2,"alt"); }
+  setOffboard(def.tags); setHfluLabel(code==="ABPC/SBT");
+}
+function paintForSelectedDrug(){
+  var code=$("drugList").value||""; var base=specAlias[code]||code; paint(base);
+  var pill=$("classPill"); if(pill){ pill.innerText=classMap[base]||drugCategory[code]||""; }
+}
+</script>
+</head>
+
+<body>
+<div class="appbar">
+  <span class="title">抗菌薬投与量計算</span>
+  <span id="verbtn" class="verbtn" onclick="showVersionHistory()">Ver</span>
+</div>
+
+<div class="container clearfix">
+  <!-- Left -->
+  <div class="left">
+    <div class="card">
+      <div class="title-md">検索 / フィルター</div>
+      <input id="search" type="text" placeholder="例：CEZ / cefazolin / cef（部分一致）" onkeyup="filterDrugs()">
+
+      <div class="formrow">
+        <span class="label">経路</span>
+        <div class="field seg2 seg-route">
+          <label><input type="radio" name="route" value="IV" checked onclick="onRouteChange()"><span>静注</span></label>
+          <label><input type="radio" name="route" value="PO" onclick="onRouteChange()"><span>経口</span></label>
+        </div>
+      </div>
+
+      <div class="formrow stack">
+        <span class="label">カテゴリ</span>
+        <select id="category" class="field" onchange="filterDrugs()">
+          <option value="">すべて</option>
+          <option value="Penicillin">Penicillin</option>
+          <option value="Cephalosporin">Cephalosporin</option>
+          <option value="Carbapenem">Carbapenem</option>
+          <option value="Monobactam">Monobactam</option>
+          <option value="Macrolide">Macrolide</option>
+          <option value="FQ">Fluoroquinolone</option>
+          <option value="Tetracycline">Tetracycline</option>
+          <option value="Antifungal">Antifungal</option>
+          <option value="Antiviral">Antiviral</option>
+          <option value="Other ABX">Other ABX</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="title-md">抗菌薬（略号（英名））</div>
+      <select id="drugList" size="20" onchange="onDrugChange()" placeholder="薬剤を選択"></select>
+    </div>
+  </div>
+
+  <!-- Right -->
+  <div class="right">
+    <div class="card">
+
+      <div class="formrow">
+        <span class="label">年齢</span>
+        <input id="age" class="small field" type="text" placeholder="例：78" />
+        <span class="unit">（歳）</span>
+        <span id="e_age" style="color:#c62828;margin-left:8px"></span>
+      </div>
+
+      <div class="formrow">
+        <span class="label">体重</span>
+        <input id="weight" class="small field" type="text" placeholder="例：52" />
+        <span class="unit">（kg）</span>
+        <span class="chips">
+          <span class="chip" onclick="setQuickWeight(40)">40</span>
+          <span class="chip" onclick="setQuickWeight(50)">50</span>
+          <span class="chip" onclick="setQuickWeight(60)">60</span>
+        </span>
+        <span id="e_wt" style="color:#c62828;margin-left:10px"></span>
+      </div>
+
+      <div class="formrow">
+        <span class="label">腎機能</span>
+        <div class="field seg2 seg-renal" title="投与量判定に用いる腎機能指標">
+          <label><input type="radio" name="renalMethod" value="CG" checked onclick="onRenalMethodChange()"><span>Cockcroft–Gault</span></label>
+          <label><input type="radio" name="renalMethod" value="CysC" onclick="onRenalMethodChange()"><span>CysC eGFR</span></label>
+        </div>
+      </div>
+
+      <div class="formrow" id="rowScr">
+        <span class="label">血清Cr</span>
+        <input id="scr" class="small field" type="text" placeholder="例：1.2" onblur="normalizeScrField()">
+        <span class="unit">（mg/dL）</span>
+        <button class="btn btn-mini btn-outline" onclick="pasteScr()">ペースト</button>
+        <div class="help" style="margin-left:200px;margin-top:6px">※カルテのクレアチニン値を Ctrl+C → ペースト</div>
+        <span id="e_scr" style="color:#c62828;margin-left:200px"></span>
+      </div>
+
+      <div class="formrow" id="rowCys" style="display:none">
+        <span class="label">CysC</span>
+        <input id="cysc" class="small field" type="text" placeholder="例：1.1" onblur="normalizeCysField()">
+        <span class="unit">（mg/L）</span>
+        <button class="btn btn-mini btn-outline" onclick="pasteCys()">ペースト</button>
+        <div class="help" style="margin-left:200px;margin-top:6px">※Cystatin C を用いる場合に入力</div>
+        <span id="e_cys" style="color:#c62828;margin-left:200px"></span>
+      </div>
+
+      <!-- 性別 + 透析 -->
+      <div class="formrow">
+        <span class="label">性別</span>
+        <div class="field seg2 seg-gender" style="vertical-align:middle">
+          <label><input type="radio" name="gender" value="M" checked><span>男性</span></label>
+          <label><input type="radio" name="gender" value="F"><span>女性</span></label>
+        </div>
+        <div class="field" style="margin-left:24px;vertical-align:middle">
+          <span style="font-weight:800;color:#2b3a42;margin-right:10px">透析</span>
+          <select id="dialysis" style="width:240px">
+            <option value="None">なし</option>
+            <option value="HD">HD</option>
+            <option value="PD">PD</option>
+            <option value="CRRT">CRRT</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        <button class="btn btn-primary" onclick="calc()">計算</button>
+        <button class="btn btn-outline" onclick="copyResult()">結果をコピー</button>
+        <button class="btn" style="float:right" onclick="clearForm()">入力クリア（Esc）</button>
+      </div>
+
+      <div id="resultShort" style="margin-top:16px;font-weight:900"></div>
+      <div id="resultLong" class="muted" style="margin-top:10px"></div>
+      <div id="rec" class="muted" style="margin-top:12px"></div>
+    </div>
+
+    <!-- Regimen / Dose table -->
+    <div class="card">
+      <div class="title-md is-hidden">レジメン</div>
+      <div id="regTabs" class="tabs"></div>
+      <div id="doseTable"></div>
+      <div id="note" class="muted" style="margin-top:12px"></div>
+
+      <!-- ===== Spectrum board（完全統合） ===== -->
+      <div id="specWrap">
+        <div id="specLegend">スペクトラム：<span class="muted">■濃青=第一選択/強い活性　■薄青=代替/条件付き　□=通常使わない</span>
+          <span id="classPill" style="display:inline-block;margin-left:10px;padding:2px 10px;border-radius:12px;background:#e9f2ff;color:#1e66cc;font-size:18px"></span>
+        </div>
+
+        <div id="wrap">
+          <table id="master">
+            <colgroup><col class="c1"><col class="c2"><col class="c3"></colgroup>
+
+            <!-- GPC -->
+            <tr>
+              <td class="pad0">
+                <table class="inner sub"><colgroup><col class="w8"><col class="w2"></colgroup>
+                  <tr>
+                    <td id="z_mrsa" class="zone">MRSA<br><span class="small">MRCNS</span></td>
+                    <td id="z_coryne" class="zone small">Corynebacterium</td>
+                  </tr>
+                </table>
+              </td>
+              <td id="z_efaecium" class="zone">E.faecium</td>
+              <td class="blank"></td>
+            </tr>
+            <tr>
+              <td id="z_mssa" class="zone">MSSA<br><span class="small">MSCNS</span></td>
+              <td id="z_efaecalis" class="zone">E.faecalis</td>
+              <td id="z_oral" class="zone no-bb" rowspan="2">口腔内<br>嫌気性菌</td>
+            </tr>
+            <tr>
+              <td class="pad0 no-bb">
+                <table class="inner sub"><colgroup><col class="half"><col class="half"></colgroup>
+                  <tr><td id="z_strep" class="zone">Streptococcus</td><td id="z_pneumococcus" class="zone">肺炎球菌</td></tr>
+                </table>
+              </td>
+              <td id="z_listeria" class="zone small no-bb">Listeria</td>
+            </tr>
+
+            <!-- Divider -->
+            <tr class="divider"><td colspan="3"><div class="hline"></div></td></tr>
+
+            <!-- GNR（呼吸器GNR） -->
+            <tr>
+              <td class="pad0 no-tb" colspan="2">
+                <table class="inner sub"><colgroup><col class="qtr"><col class="qtr"><col class="qtr"></colgroup>
+                  <tr><td id="z_nmen" class="zone">Neisseria meningitidis</td>
+                      <td id="z_hflu" class="zone">H. influenzae</td>
+                      <td id="z_mcat" class="zone">Moraxella</td></tr>
+                </table>
+              </td>
+              <td id="z_bacteroides" class="zone no-tb" rowspan="3">Bacteroides</td>
+            </tr>
+
+            <!-- 2×2 PEK + 追加 -->
+            <tr>
+              <td class="pad0" colspan="2">
+                <table class="inner sub"><colgroup><col class="half"><col class="half"></colgroup>
+                  <tr><td id="z_ecoli" class="zone">E. coli</td><td id="z_pmir" class="zone">Proteus mirabilis</td></tr>
+                  <tr><td id="z_kleb" class="zone">Klebsiella</td><td id="z_ckos" class="zone">Citrobacter koseri</td></tr>
+                  <tr><td id="z_pvul" class="zone" colspan="2">Proteus vulgaris</td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- AmpC/SPACE -->
+            <tr>
+              <td class="pad0">
+                <table class="inner sub"><colgroup><col class="qtr"><col class="qtr"><col class="qtr"></colgroup>
+                  <tr><td id="z_ampc_ent" class="zone">Enterobacter / C.freundii</td>
+                      <td id="z_serr" class="zone">Serratia</td>
+                      <td id="z_morganella" class="zone">Morganella / Providencia</td></tr>
+                </table>
+              </td>
+              <td id="z_acinetobacter" class="zone">Acinetobacter</td>
+            </tr>
+
+            <!-- Others -->
+            <tr><td id="z_pseudomonas" class="zone" colspan="2">緑膿菌</td><td class="blank"></td></tr>
+            <tr><td id="z_esbl" class="zone" colspan="2">ESBL産生菌</td><td class="blank"></td></tr>
+            <tr><td id="z_steno" class="zone" colspan="2">Stenotrophomonas</td><td class="blank"></td></tr>
+          </table>
+
+          <div id="offboard"></div>
+        </div>
+      </div>
+
+      <!-- 参考・特徴など（任意で流用可能） -->
+      <div class="extra">
+        <div class="info-col">
+          <h4>特徴</h4>
+          <ul><li>（各薬剤の特徴・メモは今後の資料差し替え時にこの欄へ）</li></ul>
+        </div>
+        <div class="info-col">
+          <h4>感受性菌・適応疾患</h4>
+          <ul><li>（PDFの「感受性菌・適応疾患」を必要に応じて転記）</li></ul>
+          <h4>副作用</h4>
+          <ul><li>（PDFの「副作用」要点を転記）</li></ul>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div id="snack"></div>
+</body></html>
